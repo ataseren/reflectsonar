@@ -71,3 +71,15 @@ def test_parse_arguments_config_overrides_cli_branch(tmp_path, monkeypatch):
     assert args.project == "config-proj"
     assert args.token == "config-token"
     assert args.branch == "config-branch"
+
+
+def test_active_only_cli_and_config(tmp_path, monkeypatch):
+    args = ["reflectsonar", "-p", "demo", "-t", "token"]
+    monkeypatch.setattr(sys, "argv", args)
+    assert not parse_arguments().active_only
+    args.append("--active-only")
+    assert parse_arguments().active_only
+    config = tmp_path / "config.yaml"
+    config.write_text("active_only: false\n", encoding="utf-8")
+    args.extend(["-c", str(config)])
+    assert not parse_arguments().active_only

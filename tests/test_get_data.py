@@ -69,7 +69,7 @@ def test_standard_issue_query_does_not_require_mqr_parameters(monkeypatch):
     get_data.fetch_all_issues("https://sonar.example", "token", "project&branch", mqr_mode=False)
 
     assert "impactSoftwareQualities" not in captured["url_template"]
-    assert "componentKeys=project%26branch" in captured["url_template"]
+    assert "components=project%26branch" in captured["url_template"]
 
 
 def test_mqr_issue_queries_are_deduplicated_and_merge_impacts(monkeypatch):
@@ -110,7 +110,7 @@ def test_standard_issue_query_includes_branch_when_provided(monkeypatch):
     )
 
     assert "branch=develop" in captured["url_template"]
-    assert "componentKeys=my-project" in captured["url_template"]
+    assert "components=my-project" in captured["url_template"]
 
 
 def test_mqr_issue_query_includes_branch_when_provided(monkeypatch):
@@ -129,7 +129,7 @@ def test_mqr_issue_query_includes_branch_when_provided(monkeypatch):
     assert len(captured_urls) == 3
     for url in captured_urls:
         assert "branch=feature%2Fauth" in url
-        assert "componentKeys=my-project" in url
+        assert "components=my-project" in url
 
 
 def test_hotspot_query_includes_branch_when_provided(monkeypatch):
@@ -145,7 +145,7 @@ def test_hotspot_query_includes_branch_when_provided(monkeypatch):
         "https://sonar.example", "token", "my-project", branch="release/1.0"
     )
 
-    assert "projectKey=my-project" in captured["url_template"]
+    assert "project=my-project" in captured["url_template"]
     assert "branch=release%2F1.0" in captured["url_template"]
 
 
@@ -160,7 +160,7 @@ def test_hotspot_query_omits_branch_when_none(monkeypatch):
 
     get_data.fetch_all_hotspots("https://sonar.example", "token", "my-project", branch=None)
 
-    assert "projectKey=my-project" in captured["url_template"]
+    assert "project=my-project" in captured["url_template"]
     assert "branch=" not in captured["url_template"]
 
 

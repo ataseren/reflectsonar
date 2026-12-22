@@ -209,3 +209,17 @@ def test_generate_pdf_default_filename_includes_sanitized_branch(tmp_path, monke
 
     assert "demo_feature_auth-v2" in final_path
     assert (tmp_path / final_path).exists()
+
+
+def test_migrated_project_has_no_empty_hotspot_page(tmp_path):
+    report = build_report()
+    report.hotspots = []
+    report.exclusions_note = "Active findings only. Project metrics cover the full analysis."
+    output = tmp_path / "migrated.pdf"
+    generate_pdf(report, str(output), "demo")
+    reader = PdfReader(output)
+    assert len(reader.pages) == 5
+    assert "Active findings only" in reader.pages[0].extract_text()
+    assert "Security Hotspots" not in "".join(p.extract_text() for p in reader.pages)
+    assert "Security Hotspots" not in str(reader.outline)
+    assert "Security message" in reader.pages[1].extract_text()

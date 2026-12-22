@@ -2,6 +2,15 @@
 
 All notable changes to ReflectSonar are documented in this file.
 
+## Unreleased
+
+- Discover current and legacy SonarQube search parameters. Omit empty hotspot sections after migration.
+- Respect Standard issue types, MQR BLOCKER impacts and the current issueStatus field.
+- Add active-only reports to the CLI and YAML configuration (#14).
+- Partition large issue searches and verify completeness across pages (#17).
+- Remove syntax highlighting tags from source snippets while preserving escaped source text (#18).
+- Expand installation, reporting and compatibility guidance with synthetic previews (#2).
+
 ## 1.2.0 -
 
 - Added `--branch` (`-b`) CLI and configuration option for generating branch-specific reports.

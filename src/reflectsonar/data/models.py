@@ -37,7 +37,7 @@ class SonarQubeIssue:
             project=data.get("project", ""),
             rule=data.get("rule", ""),
             severity=data.get("severity", ""),
-            status=data.get("status", ""),
+            status=data.get("issueStatus") or data.get("status", ""),
             message=data.get("message", ""),
             type=data.get("type", ""),
             line=data.get("line"),

@@ -39,3 +39,11 @@ def test_mqr_uses_highest_matching_severity():
     )
 
     assert get_issue_display_severity(issue, "MQR", "SECURITY") == "BLOCKER"
+
+
+def test_standard_uses_type_even_with_impacts():
+    from reflectsonar.report.issues import get_issues_by_impact_category
+
+    issue = make_issue([{"softwareQuality": "SECURITY", "severity": "HIGH"}])
+    assert get_issues_by_impact_category([issue], "MAINTAINABILITY", "STANDARD") == [issue]
+    assert not get_issues_by_impact_category([issue], "SECURITY", "STANDARD")

@@ -55,6 +55,11 @@ def parse_arguments():
         help="Skip fetching rule descriptions and omit the Rules Reference section",
     )
 
+    parser.add_argument(
+        "--active-only",
+        action="store_true",
+        help="Only unresolved issues and hotspots awaiting review",
+    )
     args = parser.parse_args()
 
     # Load config file and override args if config values exist
@@ -76,6 +81,7 @@ def parse_arguments():
             args.no_snippets = config["no_snippets"]
         if "high_severity_only" in config:
             args.high_severity_only = config["high_severity_only"]
+        args.active_only = config.get("active_only", args.active_only)
         if "no_rules" in config:
             args.no_rules = config["no_rules"]
 
@@ -129,6 +135,7 @@ def main():
             include_snippets=not args.no_snippets,
             high_severity_only=args.high_severity_only,
             include_rules=not args.no_rules,
+            active_only=args.active_only,
             branch=getattr(args, "branch", None),
         )
 

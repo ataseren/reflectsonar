@@ -175,12 +175,13 @@ def generate_pdf(
     elements.append(BookmarkFlowable("Maintainability Issues", 0))
     log(verbose, "Generating Maintainability Issues section...")
     generate_maintainability_issues_page(report, elements, mode)
-    elements.append(PageBreak())
+    if report.hotspots:
+        elements.append(PageBreak())
 
-    # Add bookmark and generate security hotspots section
-    elements.append(BookmarkFlowable("Security Hotspots", 0))
-    log(verbose, "Generating Security Hotspots section...")
-    generate_security_hotspots_page(report, elements)
+        # Add bookmark and generate security hotspots section
+        elements.append(BookmarkFlowable("Security Hotspots", 0))
+        log(verbose, "Generating Security Hotspots section...")
+        generate_security_hotspots_page(report, elements)
 
     # Add rules reference section if we have rules
     if report.rules:

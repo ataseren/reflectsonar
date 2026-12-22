@@ -2,11 +2,13 @@
 This module is used to fetch data from SonarQube API
 """
 
+import re
 import traceback
+from datetime import datetime
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, List, Optional
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 import requests
 
 from ..data.models import (
@@ -31,7 +33,6 @@ COMMON_METRIC_KEYS = (
     "duplicated_lines_density",
     "lines",
     "lines_to_cover",
-    "security_hotspots",
 )
 MQR_METRIC_KEYS = (
     "software_quality_security_rating",
@@ -125,6 +126,82 @@ def fetch(
     return get_json(url, token, session=session)
 
 
+def search_parameters(base_url, token, verbose, session):
+    """Discover renamed search parameters and whether legacy hotspots still exist."""
+    try:
+        catalog = fetch(
+            "Web API catalog",
+            build_api_url(base_url, "/api/webservices/list"),
+            token,
+            verbose,
+            session=session,
+        )
+    except requests.RequestException as error:
+        log(verbose, f"API catalog unavailable, trying current search parameters ({error})")
+        catalog = {}
+
+    searches = {
+        service["path"].strip("/"): {param["key"] for param in action.get("params", [])}
+        for service in catalog.get("webServices", [])
+        for action in service.get("actions", [])
+        if action.get("key") == "search" and service.get("path")
+    }
+    issues = searches.get("api/issues", set())
+    hotspots = searches.get("api/hotspots", set())
+    component = (
+        "componentKeys"
+        if "componentKeys" in issues and "components" not in issues
+        else "components"
+    )
+    if issues and "api/hotspots" not in searches:
+        return component, None
+    return component, (
+        "projectKey" if "projectKey" in hotspots and "project" not in hotspots else "project"
+    )
+
+
+def issue_partitions(template, total, token, verbose, session):
+    """Partition on a complete, single-valued facet, or bisect the creation interval."""
+    parts = urlsplit(template)
+    params = dict(parse_qsl(parts.query))
+    endpoint = parts._replace(query="").geturl()
+
+    def probe(**filters):
+        url = endpoint + "?" + urlencode({**params, **filters, "ps": 1, "p": 1})
+        return fetch("issue distribution", url, token, verbose, session=session)
+
+    # Facets can be capped. Never assume all rules are present.
+    candidates = [key for key in ("severities", "languages", "rules") if key not in params]
+    if candidates:
+        facets = probe(facets=",".join(candidates)).get("facets", [])
+        for facet in facets:
+            key = facet["property"]
+            buckets = [b for b in facet["values"] if b["count"] > 0]
+            if key in candidates and len(buckets) > 1 and sum(b["count"] for b in buckets) == total:
+                return [template + "&" + urlencode({key: b["val"]}) for b in buckets]
+
+    def extreme(ascending):
+        found = probe(s="CREATION_DATE", asc=ascending).get("issues", [])
+        if not found or not found[0].get("creationDate"):
+            return None
+        return datetime.strptime(found[0]["creationDate"], "%Y-%m-%dT%H:%M:%S%z")
+
+    first, last = extreme("true"), extreme("false")
+    if first is None or last is None or first >= last:
+        return []
+    midpoint = first + (last - first) / 2
+    boundary = datetime.fromtimestamp(int(midpoint.timestamp()) + 1, first.tzinfo)
+    params.pop("ps", None)
+    params.pop("p", None)
+    return [
+        endpoint
+        + "?"
+        + urlencode({**params, key: boundary.strftime("%Y-%m-%dT%H:%M:%S%z")})
+        + "&ps={page_size}&p={page}"
+        for key in ("createdBefore", "createdAfter")
+    ]
+
+
 def fetch_paginated_items(
     name: str,
     item_key: str,
@@ -132,11 +209,13 @@ def fetch_paginated_items(
     token: str,
     verbose: bool = False,
     session: requests.Session = None,
+    parent_total: Optional[int] = None,
 ) -> Dict:
     """Fetch every page for a paginated SonarQube API endpoint."""
     all_items = []
     page = 1
-    total = 0
+    total = None
+    failure = f"Inconsistent or oversized {name}; refusing to generate an incomplete report"
     while True:
         page_url = url_template.format(page_size=PAGE_SIZE, page=page)
 
@@ -153,36 +232,41 @@ def fetch_paginated_items(
             finish_progress()
             raise RuntimeError(f"Failed to fetch {name} page {page}: {e}") from e
 
-        page_items = page_data.get(item_key, [])
-        all_items.extend(page_items)
-
-        paging = page_data.get("paging", {})
-        total = paging.get("total", len(all_items))
-
-        if len(all_items) >= API_RESULT_LIMIT:
-            if total > len(all_items):
-                finish_progress()
-                raise RuntimeError(
-                    f"SonarQube returned more than {API_RESULT_LIMIT} results for {name}; "
-                    "refusing to generate an incomplete report"
+        page_items = page_data.get(item_key)
+        count = page_data.get("paging", {}).get("total", page_data.get("total"))
+        if not isinstance(page_items, list) or not isinstance(count, int) or count < 0:
+            raise RuntimeError(failure)
+        if total is not None and count != total:
+            raise RuntimeError(failure)
+        total = count
+        if parent_total is not None and total >= parent_total:
+            raise RuntimeError(failure)
+        if total > API_RESULT_LIMIT:
+            finish_progress()
+            if item_key != "issues":
+                raise RuntimeError(failure)
+            partitions = issue_partitions(url_template, total, token, verbose, session)
+            if not partitions:
+                raise RuntimeError(f"{failure}. Try --active-only or a narrower branch.")
+            for subset in partitions:
+                result = fetch_paginated_items(
+                    name, item_key, subset, token, verbose, session, total
                 )
+                all_items.extend(result[item_key])
             break
 
-        if not page_items or len(all_items) >= total:
+        all_items.extend(page_items)
+        if len(all_items) >= total:
             break
-
+        if not page_items or (page + 1) * PAGE_SIZE > API_RESULT_LIMIT:
+            raise RuntimeError(failure)
         page += 1
 
     finish_progress()
-
-    return {
-        item_key: all_items,
-        "paging": {
-            "pageIndex": 1,
-            "pageSize": len(all_items),
-            "total": max(total, len(all_items)),
-        },
-    }
+    keys = {item.get("key") for item in all_items}
+    if len(all_items) != total or len(keys) != total or None in keys or "" in keys:
+        raise RuntimeError(failure)
+    return {item_key: all_items, "paging": {"pageIndex": 1, "pageSize": total, "total": total}}
 
 
 # Getters
@@ -267,7 +351,8 @@ def get_code_snippet(
         snippet_lines = []
         for source in sources:
             line_num = source[0]
-            code = source[1]
+            # Strip syntax highlighting before the renderer decodes HTML entities.
+            code = re.sub(r"</?span\b[^>]*>", "", source[1], flags=re.IGNORECASE)
             # Mark the problematic line with >>>
             marker = ">>> " if line_num == line else "    "
             snippet_lines.append(f"{marker}{line_num:3d}: {code}")
@@ -366,14 +451,19 @@ def fetch_all_issues(
     mqr_mode: bool = False,
     session: requests.Session = None,
     branch: Optional[str] = None,
+    active_only: bool = False,
+    component_param: str = "components",
 ) -> Dict:
     """Fetch all project issues using an endpoint compatible with the active mode."""
     encoded_project_key = quote(project_key, safe="")
     branch_param = f"&branch={quote(branch, safe='')}" if branch else ""
 
+    if active_only:
+        branch_param += "&resolved=false"
+
     if not mqr_mode:
         issues_url_template = (
-            f"{base_url.rstrip('/')}/api/issues/search?componentKeys={encoded_project_key}"
+            f"{base_url.rstrip('/')}/api/issues/search?{component_param}={encoded_project_key}"
             f"{branch_param}"
             "&ps={page_size}&p={page}"
         )
@@ -390,7 +480,7 @@ def fetch_all_issues(
 
     for impact_quality in ISSUE_IMPACT_QUALITIES:
         issues_url_template = (
-            f"{base_url.rstrip('/')}/api/issues/search?componentKeys={encoded_project_key}"
+            f"{base_url.rstrip('/')}/api/issues/search?{component_param}={encoded_project_key}"
             f"{branch_param}"
             f"&impactSoftwareQualities={impact_quality}"
             "&ps={page_size}&p={page}"
@@ -437,12 +527,16 @@ def fetch_all_hotspots(
     verbose: bool = False,
     session: requests.Session = None,
     branch: Optional[str] = None,
+    active_only: bool = False,
+    project_param: str = "project",
 ) -> Dict:
     """Fetches all security hotspots from a project"""
     encoded_project_key = quote(project_key, safe="")
     branch_param = f"&branch={quote(branch, safe='')}" if branch else ""
+    if active_only:
+        branch_param += "&status=TO_REVIEW"
     hotspots_url_template = (
-        f"{base_url.rstrip('/')}/api/hotspots/search?projectKey={encoded_project_key}"
+        f"{base_url.rstrip('/')}/api/hotspots/search?{project_param}={encoded_project_key}"
         f"{branch_param}"
         "&ps={page_size}&p={page}"
     )
@@ -461,7 +555,9 @@ def issue_matches_top_severity(
 ) -> bool:  # pylint: disable=unused-argument
     """Return whether an issue is BLOCKER or has at least one HIGH impact."""
     high_impacts = [
-        impact for impact in issue.impacts if impact.get("severity", "").upper() == "HIGH"
+        impact
+        for impact in issue.impacts
+        if impact.get("severity", "").upper() in ("BLOCKER", "HIGH")
     ]
     if high_impacts:
         issue.impacts = high_impacts
@@ -525,6 +621,7 @@ def get_report_data(
     high_severity_only: bool = False,
     include_rules: bool = True,
     branch: Optional[str] = None,
+    active_only: bool = False,
 ) -> ReportData:
     """Main function that fetches all necessary data from SonarQube API"""
     base_url = base_url.rstrip("/")
@@ -548,13 +645,34 @@ def get_report_data(
             )
 
         settings = get_mode_setting(settings_data, default=False)
-        metrics_param = ",".join(get_metric_keys(settings))
 
         component_params = {"component": project_key}
         if branch:
             component_params["branch"] = branch
         component_url = build_api_url(base_url, "/api/components/show", component_params)
 
+        component_data = fetch(
+            "project component data...", component_url, token, verbose, session=session
+        )
+        component_param, project_param = search_parameters(base_url, token, verbose, session)
+        issues_data = fetch_all_issues(
+            base_url,
+            token,
+            project_key,
+            verbose,
+            mqr_mode=settings,
+            active_only=active_only,
+            component_param=component_param,
+            session=session,
+            branch=branch,
+        )
+        issues = [
+            SonarQubeIssue.from_dict(issue_data) for issue_data in issues_data.get("issues", [])
+        ]
+        if not settings and any(i.impacts and not i.type for i in issues):
+            # An instance can hide mode settings while returning only MQR fields.
+            settings = True
+        metrics_param = ",".join(get_metric_keys(settings))
         measures_params = {"component": project_key, "metricKeys": metrics_param}
         if branch:
             measures_params["branch"] = branch
@@ -564,32 +682,30 @@ def get_report_data(
             measures_params,
         )
 
-        component_data = fetch(
-            "project component data...", component_url, token, verbose, session=session
-        )
-        issues_data = fetch_all_issues(
-            base_url,
-            token,
-            project_key,
-            verbose,
-            mqr_mode=settings,
-            session=session,
-            branch=branch,
-        )
         measures_data = fetch("measures data...", measures_url, token, verbose, session=session)
-        hotspots_data = fetch_all_hotspots(
-            base_url, token, project_key, verbose, session=session, branch=branch
-        )
+        hotspots_data: Dict = {"hotspots": []}
+        if project_param:
+            hotspots_data = fetch_all_hotspots(
+                base_url,
+                token,
+                project_key,
+                verbose,
+                session=session,
+                branch=branch,
+                active_only=active_only,
+                project_param=project_param,
+            )
 
         project = SonarQubeProject.from_dict(component_data)
 
-        issues = [
-            SonarQubeIssue.from_dict(issue_data) for issue_data in issues_data.get("issues", [])
-        ]
         hotspots = [
             SonarQubeHotspot.from_dict(hotspot_data)
             for hotspot_data in hotspots_data.get("hotspots", [])
         ]
+
+        if active_only:
+            issues = [i for i in issues if i.status in {"OPEN", "CONFIRMED", "REOPENED"}]
+            hotspots = [h for h in hotspots if h.status == "TO_REVIEW"]
 
         if high_severity_only:
             issues, hotspots = filter_findings_by_priority(issues, hotspots, settings)
@@ -660,6 +776,9 @@ def get_report_data(
         )  # pylint: disable=line-too-long
         log(verbose, f"   • Rules descriptions fetched: {len(rules)}")
 
+        note = format_exclusions_note(include_snippets, high_severity_only, include_rules)
+        if active_only:
+            note = "Active findings only. Project metrics cover the full analysis. " + (note or "")
         return ReportData(
             project=project,
             issues=issues,
@@ -669,11 +788,7 @@ def get_report_data(
             quality_profiles=[],
             mode_setting=settings,
             rules=rules,
-            exclusions_note=format_exclusions_note(
-                include_snippets,
-                high_severity_only,
-                include_rules,
-            ),
+            exclusions_note=note,
             branch=branch,
         )
     finally:

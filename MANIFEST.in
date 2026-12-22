@@ -9,3 +9,4 @@ global-exclude __pycache__
 global-exclude *.py[co]
 global-exclude .DS_Store
 global-exclude *.so
+recursive-include docs *.md *.png
