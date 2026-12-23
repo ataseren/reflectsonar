@@ -6,7 +6,10 @@ All notable changes to ReflectSonar are documented in this file.
 
 - Discover current and legacy SonarQube search parameters. Omit empty hotspot sections after migration.
 - Respect Standard issue types, MQR BLOCKER impacts and the current issueStatus field.
-- Add active-only reports to the CLI and YAML configuration (#14).
+- Replace `--active-only` with `--issue-status` to filter issues by comma-separated SonarQube issue statuses.
+- Clarify cover-page finding counts and project-wide metrics, with a prominent partial-findings notice below the metric table when filters are active.
+- Add cover rating legend, compact content headers, and page-number footers.
+- Refresh the ReflectSonar logo with a compact horizontal sonar-pulse lockup.
 - Partition large issue searches and verify completeness across pages (#17).
 - Remove syntax highlighting tags from source snippets while preserving escaped source text (#18).
 - Expand installation, reporting and compatibility guidance with synthetic previews (#2).

@@ -8,19 +8,34 @@ from reflectsonar.api import get_data
 from reflectsonar.report.issues import get_issues_by_impact_category
 
 
-def catalog(components="components", project="project"):
-    return {
-        "webServices": [
-            {"path": "api/" + path, "actions": [{"key": "search", "params": [{"key": key}]}]}
-            for path, key in [("issues", components), ("hotspots", project)]
-            if key
-        ]
-    }
+def catalog(components="components", project="project", issue_statuses="issueStatuses"):
+    issue_params = [{"key": components}]
+    if issue_statuses:
+        issue_params.append({"key": issue_statuses})
+    web_services = []
+    if components:
+        web_services.append(
+            {
+                "path": "api/issues",
+                "actions": [{"key": "search", "params": issue_params}],
+            }
+        )
+    if project:
+        web_services.append(
+            {
+                "path": "api/hotspots",
+                "actions": [{"key": "search", "params": [{"key": project}]}],
+            }
+        )
+    return {"webServices": web_services}
 
 
 @pytest.mark.parametrize("mqr", [True, False])
 @pytest.mark.parametrize("project", ["project", "projectKey", None])
-def test_security_migration_and_active_filter(monkeypatch, mqr, project):
+@pytest.mark.parametrize("supports_issue_statuses", [True, False])
+def test_security_migration_and_issue_status_filter(
+    monkeypatch, mqr, project, supports_issue_statuses
+):
     components = "componentKeys" if project == "projectKey" else "components"
     calls = []
 
@@ -29,7 +44,11 @@ def test_security_migration_and_active_filter(monkeypatch, mqr, project):
         params = parse_qs(urlsplit(url).query)
         calls.append(path)
         if path == "/api/webservices/list":
-            return catalog(components, project)
+            return catalog(
+                components,
+                project,
+                "issueStatuses" if supports_issue_statuses else "",
+            )
         if path == "/api/settings/values":
             return {"settings": [{"key": "sonar.multi-quality-mode.enabled", "value": mqr}]}
         assert params["branch"] == ["dev/one"]
@@ -40,16 +59,21 @@ def test_security_migration_and_active_filter(monkeypatch, mqr, project):
             return {"component": {"measures": []}}
         if path == "/api/hotspots/search":
             assert params[project] == ["demo"]
-            assert params["status"] == ["TO_REVIEW"]
+            assert "status" not in params
             return {
                 "hotspots": [
-                    {"key": "old", "status": "TO_REVIEW", "vulnerabilityProbability": "HIGH"}
+                    {"key": "old", "status": "TO_REVIEW", "vulnerabilityProbability": "HIGH"},
+                    {"key": "reviewed", "status": "REVIEWED", "vulnerabilityProbability": "HIGH"},
                 ],
-                "paging": {"total": 1},
+                "paging": {"total": 2},
             }
         assert path == "/api/issues/search"
         assert params[components] == ["demo"]
-        assert params["resolved"] == ["false"]
+        assert "resolved" not in params
+        if supports_issue_statuses:
+            assert params["issueStatuses"] == ["OPEN,CONFIRMED,ACCEPTED"]
+        else:
+            assert "issueStatuses" not in params
         if mqr and params["impactSoftwareQualities"] != ["SECURITY"]:
             return {"issues": [], "paging": {"total": 0}}
         fields = (
@@ -73,18 +97,24 @@ def test_security_migration_and_active_filter(monkeypatch, mqr, project):
         "token",
         "demo",
         branch="dev/one",
-        active_only=True,
+        issue_status="open,confirmed,accepted",
         high_severity_only=True,
         include_rules=False,
         include_snippets=False,
     )
-    assert [i.key for i in report.issues] == ["new", "old-confirmed"]
-    assert len(report.hotspots) == int(bool(project))
+    assert [i.key for i in report.issues] == ["new", "old-confirmed", "accepted"]
+    assert len(report.hotspots) == (2 if project else 0)
     assert ("/api/hotspots/search" in calls) == bool(project)
-    assert "Active" in report.exclusions_note
+    assert (
+        "Only issues with status OPEN, CONFIRMED, ACCEPTED are included." in report.exclusions_note
+    )
+    assert report.finding_filters == [
+        "Issue status: OPEN, CONFIRMED, ACCEPTED",
+        "Top severity only (BLOCKER/HIGH issues and HIGH-probability hotspots)",
+    ]
     assert (
         len(get_issues_by_impact_category(report.issues, "SECURITY", "MQR" if mqr else "STANDARD"))
-        == 2
+        == 3
     )
 
 
@@ -96,7 +126,8 @@ def test_large_project_partitions(monkeypatch, mqr, by_date):
         params = parse_qs(urlsplit(url).query)
         assert params["components"] == ["demo&1"]
         assert params["branch"] == ["release/a"]
-        assert params["resolved"] == ["false"]
+        assert params["issueStatuses"] == ["OPEN"]
+        assert "resolved" not in params
         if mqr and params["impactSoftwareQualities"] != ["RELIABILITY"]:
             return {"paging": {"total": 0}, "issues": []}
         size, page = int(params["ps"][0]), int(params["p"][0])
@@ -125,13 +156,19 @@ def test_large_project_partitions(monkeypatch, mqr, by_date):
         return {
             "paging": {"total": total},
             "issues": [
-                {"key": str(i + offset)} for i in range((page - 1) * size, min(total, page * size))
+                {"key": str(i + offset), "issueStatus": "OPEN"}
+                for i in range((page - 1) * size, min(total, page * size))
             ],
         }
 
     monkeypatch.setattr(get_data, "fetch", fetch)
     result = get_data.fetch_all_issues(
-        "https://example.org", "token", "demo&1", branch="release/a", active_only=True, mqr_mode=mqr
+        "https://example.org",
+        "token",
+        "demo&1",
+        branch="release/a",
+        issue_statuses=["OPEN"],
+        mqr_mode=mqr,
     )
     assert {i["key"] for i in result["issues"]} == {str(i) for i in range(10001)}
 
@@ -173,7 +210,9 @@ def test_hidden_settings_infers_mqr_from_impact_only_issues(monkeypatch):
         if "/api/measures/" in url:
             assert "software_quality_security_rating" in url
             return {"component": {"measures": []}}
-        assert "/api/issues/search" in url and "resolved=" not in url
+        assert (
+            "/api/issues/search" in url and "resolved=" not in url and "issueStatuses=" not in url
+        )
         return {
             "paging": {"total": 1},
             "issues": [
@@ -191,3 +230,4 @@ def test_hidden_settings_infers_mqr_from_impact_only_issues(monkeypatch):
     )
     assert report.mode_setting
     assert report.issues[0].status == "ACCEPTED"
+    assert report.finding_filters == []

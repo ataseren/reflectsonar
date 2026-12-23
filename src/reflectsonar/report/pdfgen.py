@@ -10,6 +10,8 @@ import time
 from reportlab.platypus import SimpleDocTemplate, PageBreak
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import cm
+from reportlab.lib import colors
+from reportlab.pdfgen.canvas import Canvas
 from ..data.models import ReportData
 
 from .utils import (
@@ -26,6 +28,8 @@ from .issues import (
 )
 from .hotspots import generate_security_hotspots_page  # pylint: disable=relative-beyond-top-level
 from .rules import generate_rules_page  # pylint: disable=relative-beyond-top-level
+
+LOGO_ASPECT_RATIO = 1800 / 620
 
 
 def create_pdf_progress_callback(progress_printer=None):
@@ -66,24 +70,68 @@ def create_pdf_progress_callback(progress_printer=None):
     return progress_callback
 
 
-def add_header_footer(canvas, doc):
-    """Adds header and footer to each page of the PDF document"""
+class NumberedCanvas(Canvas):
+    """Canvas that adds page numbers once the total page count is known."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._saved_page_states = []
+
+    def showPage(self):
+        self._saved_page_states.append(dict(self.__dict__))
+        # Pages are written only in save(), but bookmarks created during layout
+        # reference the document's current page name. Reserve a unique page
+        # name now so every bookmark points to the page where it was defined.
+        self._doc.pageCounter += 1
+        self._startPage()
+
+    def save(self):
+        total_pages = len(self._saved_page_states)
+        # Register the deferred pages under the page names reserved during layout.
+        self._doc.pageCounter = 1
+        for state in self._saved_page_states:
+            self.__dict__.update(state)
+            if self._pageNumber > 1:
+                self.saveState()
+                self.setFont("Helvetica", 8)
+                self.setFillColor(colors.gray)
+                self.drawRightString(
+                    A4[0] - 1.5 * cm,
+                    1.1 * cm,
+                    f"Page {self._pageNumber} of {total_pages}",
+                )
+                self.restoreState()
+            Canvas.showPage(self)
+        Canvas.save(self)
+
+
+def add_header_footer(canvas, doc, project_name=None, branch=None):
+    """Adds the logo and compact report context to each page."""
     canvas.saveState()
 
-    # Add logo to all pages (including cover page)
     logo_path = os.path.join(os.path.dirname(__file__), "reflect-sonar.png")
 
-    # Make logos bigger - different sizes for cover vs other pages
     if doc.page == 1:  # Cover page
-        logo_width = 6 * cm  # Bigger on cover page
-        logo_height = 6 * cm
-        x = 1.5 * cm  # Left margin
-        y = A4[1] - 6 * cm  # Top margin
-    else:  # Other pages
-        logo_width = 4 * cm  # Bigger than before
-        logo_height = 4 * cm
-        x = 1.5 * cm  # Left margin
-        y = A4[1] - 4 * cm  # Top margin
+        logo_width = 7.5 * cm
+        logo_height = logo_width / LOGO_ASPECT_RATIO
+        x = 1.5 * cm
+        y = A4[1] - 1.55 * cm - logo_height
+    else:
+        logo_width = 4.8 * cm
+        logo_height = logo_width / LOGO_ASPECT_RATIO
+        x = 1.5 * cm
+        y = A4[1] - 2.2 * cm
+        header_parts = [project_name] if project_name else []
+        if branch:
+            header_parts.append(f"Branch: {branch}")
+        if header_parts:
+            canvas.setFont("Helvetica", 8)
+            canvas.setFillColor(colors.gray)
+            canvas.drawRightString(
+                A4[0] - 1.5 * cm,
+                A4[1] - 1.1 * cm,
+                " | ".join(header_parts),
+            )
 
     draw_logo(canvas, logo_path, x, y, logo_width, logo_height)
 
@@ -156,29 +204,29 @@ def generate_pdf(
     log(verbose, "Generating cover page...")
     generate_cover_page(report, elements)
 
-    # Add page break before issues sections
-    elements.append(PageBreak())
+    issue_sections = (
+        (
+            "Security Issues",
+            generate_security_issues_page,
+        ),
+        (
+            "Reliability Issues",
+            generate_reliability_issues_page,
+        ),
+        (
+            "Maintainability Issues",
+            generate_maintainability_issues_page,
+        ),
+    )
 
-    # Add bookmark and generate security issues section
-    elements.append(BookmarkFlowable("Security Issues", 0))
-    log(verbose, "Generating Security Issues section...")
-    generate_security_issues_page(report, elements, mode)
-    elements.append(PageBreak())
+    for title, generator in issue_sections:
+        elements.append(PageBreak())
+        elements.append(BookmarkFlowable(title, 0))
+        log(verbose, f"Generating {title} section...")
+        generator(report, elements, mode)
 
-    # Add bookmark and generate reliability issues section
-    elements.append(BookmarkFlowable("Reliability Issues", 0))
-    log(verbose, "Generating Reliability Issues section...")
-    generate_reliability_issues_page(report, elements, mode)
-    elements.append(PageBreak())
-
-    # Add bookmark and generate maintainability issues section
-    elements.append(BookmarkFlowable("Maintainability Issues", 0))
-    log(verbose, "Generating Maintainability Issues section...")
-    generate_maintainability_issues_page(report, elements, mode)
     if report.hotspots:
         elements.append(PageBreak())
-
-        # Add bookmark and generate security hotspots section
         elements.append(BookmarkFlowable("Security Hotspots", 0))
         log(verbose, "Generating Security Hotspots section...")
         generate_security_hotspots_page(report, elements)
@@ -190,8 +238,16 @@ def generate_pdf(
         log(verbose, "Generating Rules Reference section...")
         generate_rules_page(report, elements, verbose)
 
+    def draw_header_footer(canvas_obj, doc_obj):
+        add_header_footer(canvas_obj, doc_obj, project_name=project_name, branch=branch)
+
     # Build the PDF
-    doc.build(elements, onFirstPage=add_header_footer, onLaterPages=add_header_footer)
+    doc.build(
+        elements,
+        onFirstPage=draw_header_footer,
+        onLaterPages=draw_header_footer,
+        canvasmaker=NumberedCanvas,
+    )
 
     log(verbose, f"PDF saved to: {final_path}")
 

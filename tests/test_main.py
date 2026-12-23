@@ -2,6 +2,8 @@
 
 import sys
 
+import pytest
+
 from reflectsonar.main import parse_arguments
 
 
@@ -73,13 +75,30 @@ def test_parse_arguments_config_overrides_cli_branch(tmp_path, monkeypatch):
     assert args.branch == "config-branch"
 
 
-def test_active_only_cli_and_config(tmp_path, monkeypatch):
+def test_issue_status_cli_and_config(tmp_path, monkeypatch):
     args = ["reflectsonar", "-p", "demo", "-t", "token"]
     monkeypatch.setattr(sys, "argv", args)
-    assert not parse_arguments().active_only
-    args.append("--active-only")
-    assert parse_arguments().active_only
+    assert parse_arguments().issue_status is None
+    args.extend(["--issue-status", "open, accepted, OPEN"])
+    assert parse_arguments().issue_status == "OPEN,ACCEPTED"
     config = tmp_path / "config.yaml"
-    config.write_text("active_only: false\n", encoding="utf-8")
+    config.write_text("issue_status:\n  - fixed\n  - false_positive\n", encoding="utf-8")
     args.extend(["-c", str(config)])
-    assert not parse_arguments().active_only
+    assert parse_arguments().issue_status == "FIXED,FALSE_POSITIVE"
+
+
+def test_invalid_issue_status_is_rejected(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        sys, "argv", ["reflectsonar", "-p", "demo", "-t", "token", "--issue-status", "REOPENED"]
+    )
+
+    with pytest.raises(SystemExit):
+        parse_arguments()
+
+    config = tmp_path / "config.yaml"
+    config.write_text("issue_status: REOPENED\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["reflectsonar", "-p", "demo", "-t", "token", "-c", str(config)]
+    )
+    with pytest.raises(SystemExit):
+        parse_arguments()

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="620" viewBox="0 0 1800 620" role="img" aria-labelledby="title desc">
+  <title id="title">ReflectSonar logo</title>
+  <desc id="desc">Concentric sonar pulse rings with a central core beside the ReflectSonar wordmark.</desc>
+  <g fill="none" stroke-linecap="round">
+    <path d="M 499.28 293.44 A 190 190 0 1 1 326.56 120.72" stroke="#143E5C" stroke-width="30"/>
+    <path d="M 441.50 298.50 A 132 132 0 1 1 321.50 178.50" stroke="#4E9BCD" stroke-width="32"/>
+    <path d="M 383.72 303.55 A 74 74 0 1 1 316.45 236.28" stroke="#B7E0F3" stroke-width="32"/>
+  </g>
+  <circle cx="310" cy="310" r="22" fill="#143E5C"/>
+  <text x="590" y="367" font-family="'Noto Sans', 'Segoe UI', Arial, sans-serif" font-size="162" font-weight="700">
+    <tspan fill="#143E5C">Reflect</tspan><tspan dx="8" fill="#4E9BCD">Sonar</tspan>
+  </text>
+</svg>

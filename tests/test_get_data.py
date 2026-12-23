@@ -1,5 +1,7 @@
 """Tests for SonarQube API response handling."""
 
+from urllib.parse import parse_qs, urlsplit
+
 import pytest
 import requests
 
@@ -57,6 +59,84 @@ def test_paginated_fetch_rejects_api_limit_truncation(monkeypatch):
         )
 
 
+def test_normalize_issue_statuses_validates_and_deduplicates():
+    assert get_data.normalize_issue_statuses("open, ACCEPTED,open") == ["OPEN", "ACCEPTED"]
+    assert get_data.normalize_issue_statuses(["fixed", "false_positive"]) == [
+        "FIXED",
+        "FALSE_POSITIVE",
+    ]
+    assert get_data.normalize_issue_statuses(None) == []
+
+    with pytest.raises(ValueError, match="Unsupported issue status"):
+        get_data.normalize_issue_statuses("REOPENED")
+
+
+@pytest.mark.parametrize("mqr", [False, True])
+def test_issue_status_filter_uses_latest_api_parameter(monkeypatch, mqr):
+    captured_urls = []
+
+    def capture_fetch(name, item_key, url_template, *_args, **_kwargs):
+        captured_urls.append(url_template)
+        return {"issues": [], "paging": {"total": 0}}
+
+    monkeypatch.setattr(get_data, "fetch_paginated_items", capture_fetch)
+
+    get_data.fetch_all_issues(
+        "https://sonar.example",
+        "token",
+        "project",
+        mqr_mode=mqr,
+        issue_statuses="open,accepted",
+    )
+
+    assert len(captured_urls) == (3 if mqr else 1)
+    for url in captured_urls:
+        params = parse_qs(urlsplit(url).query)
+        assert params["issueStatuses"] == ["OPEN,ACCEPTED"]
+        assert "resolved" not in params
+
+
+def test_legacy_server_filters_issue_statuses_client_side(monkeypatch):
+    captured = {}
+
+    def capture_fetch(name, item_key, url_template, *_args, **_kwargs):
+        captured["url_template"] = url_template
+        return {
+            "issues": [
+                {"key": "open", "status": "OPEN"},
+                {"key": "reopened", "status": "REOPENED"},
+                {"key": "confirmed", "status": "CONFIRMED"},
+                {"key": "accepted", "status": "RESOLVED", "resolution": "WONTFIX"},
+                {"key": "false-positive", "status": "RESOLVED", "resolution": "FALSE_POSITIVE"},
+                {"key": "fixed", "status": "CLOSED", "resolution": "FIXED"},
+                {"key": "fixed-without-resolution", "status": "CLOSED"},
+                {"key": "removed", "status": "RESOLVED", "resolution": "REMOVED"},
+            ],
+            "paging": {"total": 7},
+        }
+
+    monkeypatch.setattr(get_data, "fetch_paginated_items", capture_fetch)
+
+    result = get_data.fetch_all_issues(
+        "https://sonar.example",
+        "token",
+        "project",
+        mqr_mode=False,
+        issue_statuses=["OPEN", "ACCEPTED", "FIXED"],
+        supports_issue_statuses=False,
+    )
+
+    assert "issueStatuses" not in captured["url_template"]
+    assert [issue["key"] for issue in result["issues"]] == [
+        "open",
+        "reopened",
+        "accepted",
+        "fixed",
+        "fixed-without-resolution",
+        "removed",
+    ]
+
+
 def test_standard_issue_query_does_not_require_mqr_parameters(monkeypatch):
     captured = {}
 
@@ -69,6 +149,7 @@ def test_standard_issue_query_does_not_require_mqr_parameters(monkeypatch):
     get_data.fetch_all_issues("https://sonar.example", "token", "project&branch", mqr_mode=False)
 
     assert "impactSoftwareQualities" not in captured["url_template"]
+    assert "issueStatuses=" not in captured["url_template"]
     assert "components=project%26branch" in captured["url_template"]
 
 

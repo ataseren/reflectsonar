@@ -164,3 +164,4 @@ class ReportData:
     rules: Dict[str, SonarQubeRule] = field(default_factory=dict)
     exclusions_note: Optional[str] = None
     branch: Optional[str] = None
+    finding_filters: List[str] = field(default_factory=list)

@@ -24,7 +24,7 @@ ReflectSonar is an independent project unaffiliated with Sonar.
 
 ### Installation
 
-Use Python 3.8+ for the package or source checkout. Standalone binaries include the runtime. For unreleased features such as `--active-only`, install the source revision containing the change. Check `reflectsonar --help` for your installed options.
+Use Python 3.8+ for the package or source checkout. Standalone binaries include the runtime. For unreleased features such as `--issue-status`, install the source revision containing the change. Check `reflectsonar --help` for your installed options.
 
 #### Option 1: Install from PyPI
 
@@ -110,8 +110,8 @@ reflectsonar -p "my-app" -t "squ_abc123..." --verbose
 # Using a configuration file
 reflectsonar -c config.yaml
 
-# Only active findings, without retrieving source code
-reflectsonar -p "my-app" -t "$SONAR_TOKEN" --active-only --no-snippets
+# Only issues with specific statuses, without retrieving source code
+reflectsonar -p "my-app" -t "$SONAR_TOKEN" --issue-status OPEN,ACCEPTED --no-snippets
 
 # Faster report without code snippets or rules reference
 reflectsonar -p "my-app" -t "squ_abc123..." --no-snippets --no-rules
@@ -162,7 +162,7 @@ You do not need to build the project before running it locally.
 | `--verbose` | `-v` | Enable detailed logging | ❌ No | `False` |
 | `--no-snippets` | - | Skip fetching and rendering code snippets | ❌ No | `False` |
 | `--high-severity-only` | - | Keep only BLOCKER or HIGH-severity issues and HIGH-probability hotspots | ❌ No | `False` |
-| `--active-only` | - | Show unresolved issues and hotspots awaiting review | ❌ No | `False` |
+| `--issue-status` | - | Comma-separated issue statuses to include (`OPEN`, `CONFIRMED`, `FALSE_POSITIVE`, `ACCEPTED`, `FIXED`, `IN_SANDBOX`) | ❌ No | All statuses |
 | `--no-rules` | - | Skip rule description fetching and omit the Rules Reference section | ❌ No | `False` |
 
 ## Configuration
@@ -179,7 +179,7 @@ url: http://localhost:9000
 output: reports/quality-report.pdf
 verbose: false
 no_snippets: false
-active_only: false
+issue_status: ""
 high_severity_only: false
 no_rules: false
 ```
@@ -193,7 +193,7 @@ no_rules: false
 ## Runtime Options
 
 - `--no-snippets` skips code-context fetching from `/api/sources/show`, which can noticeably speed up large reports.
-- `--active-only` requests unresolved issues and keeps OPEN, CONFIRMED and legacy REOPENED findings. It includes only TO_REVIEW hotspots. Without it, report all statuses returned by the server. Ratings, coverage, duplication and accepted issue counts remain project metrics.
+- `--issue-status` accepts a comma-separated list of issue statuses (`OPEN`, `CONFIRMED`, `FALSE_POSITIVE`, `ACCEPTED`, `FIXED`, `IN_SANDBOX`). ReflectSonar uses the `issueStatuses` filter on current SonarQube servers and falls back to client-side filtering on older servers. Without it, all issue statuses returned by the server are included. Security hotspots are not affected by this filter. Cover finding counts match the findings listed in the report. When issue status or top-severity filters are active, a prominent `PARTIAL FINDINGS` notice below the metric table explains that ratings, coverage, duplication and accepted issue counts are project-wide metrics from the full analysis.
 - `--high-severity-only` keeps BLOCKER issues or issues that contain a `HIGH` or `BLOCKER` impact. For hotspots, it keeps only `HIGH` vulnerability probability entries.
 - `--no-rules` skips `/api/rules/show` requests and removes the Rules Reference section from the PDF.
 - When any of these options exclude content, the cover page adds a short sentence below the summary table describing what was omitted.
@@ -203,7 +203,7 @@ no_rules: false
 - ReflectSonar reads the Web API catalog to select the project filters. It uses `components` for issues and `project` for hotspots on current servers. Allow access to the catalog on older installations that require the old parameter names.
 - Converted hotspots appear as Security Issues. A separate section appears only when the server returns matching legacy hotspots.
 - Standard Experience groups issues by type. Multi-Quality Rule (MQR) Mode searches each software quality, merges matching issue keys and displays each relevant impact in its own section.
-- SonarQube limits each search to 10,000 results. ReflectSonar splits larger issue searches by severity, language or rule when the buckets cover all findings. Otherwise it splits by creation time. Each split must reproduce the original count with unique keys. If a group still exceeds the limit at a single timestamp, or if results change during pagination, the export stops. Try `--active-only` or select a smaller branch with `--branch`. Legacy hotspot searches above the cap also stop.
+- SonarQube limits each search to 10,000 results. ReflectSonar splits larger issue searches by severity, language or rule when the buckets cover all findings. Otherwise it splits by creation time. Each split must reproduce the original count with unique keys. If a group still exceeds the limit at a single timestamp, or if results change during pagination, the export stops. Try `--issue-status` or select a smaller branch with `--branch`. Legacy hotspot searches above the cap also stop.
 - See the [compatibility review](docs/compatibility.md) for version details, validation and limitations.
 
 ## Report Structure
@@ -212,15 +212,21 @@ no_rules: false
 
 ### 1. **Cover Page**
 - Project overview and summary statistics
-- Quality metrics and ratings
+- Quality metrics, ratings and a mode-specific SonarQube rating legend
 - Generation timestamp and SonarQube mode
 - Optional note describing excluded content when runtime filters are used
+- Prominent partial-findings notice below the metric table when finding filters are active
+- Deprecation notice urging migration of legacy hotspots to issues when hotspots are present
 
 ### 2. **Issues**
 - Security, reliability and maintainability issues
+- Each issue category starts on a new page, including categories with no findings
 - Affected code snippets and triggered rules
 
+Content pages include a compact logo, project and branch header, and page numbers in the footer.
+
 ### 3. **Security Hotspots** (when present)
+- Deprecation notice urging migration of existing hotspots to issues
 - Detailed security hotspot analysis
 - Risk categories and remediation guidance
 - Code context and security implications
