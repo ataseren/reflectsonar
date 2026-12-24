@@ -203,13 +203,12 @@ no_rules: false
 - ReflectSonar reads `/api/webservices/list` to select project filters and detect support for `issueStatuses`. It uses `components` for issues and `project` for hotspots on current servers, and falls back to legacy parameter names when the catalog advertises them. Keep the catalog accessible on older servers that require the old names. If the catalog is unavailable, ReflectSonar tries current parameter names. If the catalog lists issue search but no hotspot search, the hotspot query is skipped.
 - Migrated hotspots appear as Security Issues. A separate Security Hotspots section, cover count and bookmark appear only when the hotspot search returns results. A hotspot request that still runs must succeed; a failed hotspot request stops the export rather than silently dropping results.
 - Standard Experience groups issues by type. Multi-Quality Rule (MQR) Mode searches each software quality, merges matching issue keys and displays each applicable impact in its own section using that quality's severity. If the MQR setting is hidden or unavailable, ReflectSonar defaults to Standard Experience and infers MQR when issues are returned with impacts but no Standard type.
-- SonarQube limits each search to 10,000 results. ReflectSonar splits oversized issue searches by a complete severity, language or rule facet, then by creation time when facets are capped or unavailable. Each split must reproduce the original count with unique keys. If a single time bucket still exceeds the limit, if a legacy hotspot search exceeds the cap, or if results change during pagination, the export stops. Try `--issue-status` or select a narrower branch with `--branch`.
+- SonarQube limits each search to 10,000 results. ReflectSonar splits oversized issue searches by a complete severity, language or rule facet, then by creation time when facets are capped or unavailable. Each split must reproduce the original count with unique keys. If a single time bucket still exceeds the limit, if a legacy hotspot search exceeds the cap, or if results change during pagination, the export stops. Try `--issue-status`, `--high-severity-only` or select a narrower branch with `--branch`.
 - With `--verbose`, long-running fetch loops update progress in place, and PDF building reports the current page and layout pass.
-- See the [compatibility review](docs/compatibility.md) for server version details, validation and limitations.
 
 ## Report Structure
 
-<img src="docs/overview.png" width="45%" alt="Synthetic cover page with rating legend and partial-findings notice"> <img src="docs/security.png" width="45%" alt="Synthetic Security Issues page with header and page footer">
+<img src="overview.png" width="45%" alt="Synthetic cover page with rating legend and partial-findings notice"> <img src="security.png" width="45%" alt="Synthetic Security Issues page with header and page footer">
 
 ### 1. **Cover Page**
 - Project summary with generation timestamp, project name, branch (`main` when unspecified) and instance mode
