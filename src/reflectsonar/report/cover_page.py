@@ -146,7 +146,6 @@ def generate_cover_page(report, elements):
     dup_lines = int(get_measure_value(report.measures, "lines", 0))
     hotspot_count = len(report.hotspots)
 
-    
     security_issues_count = len(get_issues_by_impact_category(report.issues, "SECURITY", mode))
     reliability_issues_count = len(
         get_issues_by_impact_category(report.issues, "RELIABILITY", mode)

@@ -12,7 +12,7 @@
 
 ReflectSonar creates a bookmarked PDF from an existing SonarQube analysis. It runs locally and reads the Web API with your project permissions.
 
-[Installation](#installation) · [Usage](#basic-usage) · [CLI options](#command-line-options) · [Configuration](#configuration) · [Compatibility](#data-collection-notes) · [Report preview](#report-structure) · [Contributing](#contributing)
+[Installation](#installation) · [Usage](#basic-usage) · [CLI options](#command-line-options) · [Configuration](#configuration) · [Data collection](#data-collection-notes) · [Report structure](#report-structure) · [Contributing](#contributing)
 
 ## Motivation
 
@@ -24,7 +24,7 @@ ReflectSonar is an independent project unaffiliated with Sonar.
 
 ### Installation
 
-Use Python 3.8+ for the package or source checkout. Standalone binaries include the runtime. For unreleased features such as `--issue-status`, install the source revision containing the change. Check `reflectsonar --help` for your installed options.
+Use Python 3.8+ for the package or source checkout. Standalone binaries include the runtime. Features in the latest source revision may not yet be available in the latest PyPI or binary release; use the matching release or install from source. Check `reflectsonar --help` for the options supported by your installed version.
 
 #### Option 1: Install from PyPI
 
@@ -64,7 +64,7 @@ chmod +x reflectsonar
 curl -fLO https://github.com/ataseren/reflectsonar/releases/latest/download/reflectsonar-macos-x64.tar.gz
 tar -xzf reflectsonar-macos-x64.tar.gz
 
-# Make executable and run  
+# Make executable and run
 chmod +x reflectsonar
 ./reflectsonar --help
 ```
@@ -162,14 +162,14 @@ You do not need to build the project before running it locally.
 | `--verbose` | `-v` | Enable detailed logging | ❌ No | `False` |
 | `--no-snippets` | - | Skip fetching and rendering code snippets | ❌ No | `False` |
 | `--high-severity-only` | - | Keep only BLOCKER or HIGH-severity issues and HIGH-probability hotspots | ❌ No | `False` |
-| `--issue-status` | - | Comma-separated issue statuses to include (`OPEN`, `CONFIRMED`, `FALSE_POSITIVE`, `ACCEPTED`, `FIXED`, `IN_SANDBOX`) | ❌ No | All statuses |
 | `--no-rules` | - | Skip rule description fetching and omit the Rules Reference section | ❌ No | `False` |
+| `--issue-status` | - | Comma-separated, case-insensitive issue statuses to include (`OPEN`, `CONFIRMED`, `FALSE_POSITIVE`, `ACCEPTED`, `FIXED`, `IN_SANDBOX`) | ❌ No | All statuses |
 
 ## Configuration
 
-If `--config` is provided, values from the YAML file override command-line arguments when the same keys are present.
+If `--config` is provided, values from the YAML file override command-line arguments when the same keys are present; keys omitted from the file leave the corresponding command-line values unchanged. The `issue_status` key accepts either a comma-separated string or a YAML list of statuses; an empty value includes all statuses.
 
-Example configuration:
+Example configuration (also available in [config.yaml.example](config.yaml.example)):
 
 ```yaml
 project: your-project-key
@@ -187,55 +187,55 @@ no_rules: false
 ### SonarQube Token Setup
 
 - **Generate Token**: Go to SonarQube → My Account → Security → Generate Tokens (It must be a User Token)
-- **Token Format**: `squ_1a2b3c4d5e6f7g8h9i0j...` 
+- **Token Format**: `squ_1a2b3c4d5e6f7g8h9i0j...`
 - **Permissions**: Ensure token has enough permission on your project
 
 ## Runtime Options
 
-- `--no-snippets` skips code-context fetching from `/api/sources/show`, which can noticeably speed up large reports.
-- `--issue-status` accepts a comma-separated list of issue statuses (`OPEN`, `CONFIRMED`, `FALSE_POSITIVE`, `ACCEPTED`, `FIXED`, `IN_SANDBOX`). ReflectSonar uses the `issueStatuses` filter on current SonarQube servers and falls back to client-side filtering on older servers. Without it, all issue statuses returned by the server are included. Security hotspots are not affected by this filter. Cover finding counts match the findings listed in the report. When issue status or top-severity filters are active, a prominent `PARTIAL FINDINGS` notice below the metric table explains that ratings, coverage, duplication and accepted issue counts are project-wide metrics from the full analysis.
-- `--high-severity-only` keeps BLOCKER issues or issues that contain a `HIGH` or `BLOCKER` impact. For hotspots, it keeps only `HIGH` vulnerability probability entries.
-- `--no-rules` skips `/api/rules/show` requests and removes the Rules Reference section from the PDF.
-- When any of these options exclude content, the cover page adds a short sentence below the summary table describing what was omitted.
+- `--no-snippets` skips source-context fetching from `/api/sources/show` and omits code snippet rows, which can noticeably speed up large reports.
+- `--issue-status` accepts a comma-separated, case-insensitive list of issue statuses (`OPEN`, `CONFIRMED`, `FALSE_POSITIVE`, `ACCEPTED`, `FIXED`, `IN_SANDBOX`). ReflectSonar sends the `issueStatuses` filter to current SonarQube servers and falls back to client-side status normalization and filtering on older servers. Without it, all issue statuses returned by the server are included. Security hotspots are not affected by this filter. On legacy responses, `OPEN`/`REOPENED` map to `OPEN`, `CLOSED` and resolved fixed/removed issues map to `FIXED`, `FALSE_POSITIVE` maps to itself, and `WONTFIX`/`WONT_FIX`/`ACCEPTED` resolutions map to `ACCEPTED`. Security, reliability and maintainability issue counts on the cover match the issues listed under those sections; Accepted Issues, ratings, coverage and duplications remain project-wide metrics. When issue-status or top-severity filters are active, a prominent `PARTIAL FINDINGS` notice below the metric table and rating legend explains that those metrics come from the full analysis.
+- `--high-severity-only` keeps BLOCKER issues or issues that contain a `HIGH` or `BLOCKER` impact, and keeps only `HIGH` vulnerability probability hotspots. For matching MQR issues, lower-severity impacts are dropped from the kept issue.
+- `--no-rules` skips `/api/rules/show` requests and removes the Rules Reference section from the PDF. The section is also omitted when no rule descriptions are available.
+- When runtime options exclude content, the cover page adds a short note below the metrics and notices describing what was omitted or filtered.
 
 ## Data Collection Notes
 
-- ReflectSonar reads the Web API catalog to select the project filters. It uses `components` for issues and `project` for hotspots on current servers. Allow access to the catalog on older installations that require the old parameter names.
-- Converted hotspots appear as Security Issues. A separate section appears only when the server returns matching legacy hotspots.
-- Standard Experience groups issues by type. Multi-Quality Rule (MQR) Mode searches each software quality, merges matching issue keys and displays each relevant impact in its own section.
-- SonarQube limits each search to 10,000 results. ReflectSonar splits larger issue searches by severity, language or rule when the buckets cover all findings. Otherwise it splits by creation time. Each split must reproduce the original count with unique keys. If a group still exceeds the limit at a single timestamp, or if results change during pagination, the export stops. Try `--issue-status` or select a smaller branch with `--branch`. Legacy hotspot searches above the cap also stop.
-- See the [compatibility review](docs/compatibility.md) for version details, validation and limitations.
+- ReflectSonar reads `/api/webservices/list` to select project filters and detect support for `issueStatuses`. It uses `components` for issues and `project` for hotspots on current servers, and falls back to legacy parameter names when the catalog advertises them. Keep the catalog accessible on older servers that require the old names. If the catalog is unavailable, ReflectSonar tries current parameter names. If the catalog lists issue search but no hotspot search, the hotspot query is skipped.
+- Migrated hotspots appear as Security Issues. A separate Security Hotspots section, cover count and bookmark appear only when the hotspot search returns results. A hotspot request that still runs must succeed; a failed hotspot request stops the export rather than silently dropping results.
+- Standard Experience groups issues by type. Multi-Quality Rule (MQR) Mode searches each software quality, merges matching issue keys and displays each applicable impact in its own section using that quality's severity. If the MQR setting is hidden or unavailable, ReflectSonar defaults to Standard Experience and infers MQR when issues are returned with impacts but no Standard type.
+- SonarQube limits each search to 10,000 results. ReflectSonar splits oversized issue searches by a complete severity, language or rule facet, then by creation time when facets are capped or unavailable. Each split must reproduce the original count with unique keys. If a single time bucket still exceeds the limit, if a legacy hotspot search exceeds the cap, or if results change during pagination, the export stops. Try `--issue-status` or select a narrower branch with `--branch`.
+- With `--verbose`, long-running fetch loops update progress in place, and PDF building reports the current page and layout pass.
+- See the [compatibility review](docs/compatibility.md) for server version details, validation and limitations.
 
 ## Report Structure
 
-<img src="docs/overview.png" width="45%" alt="Synthetic project overview with active findings"> <img src="docs/security.png" width="45%" alt="Security issue with source context">
+<img src="docs/overview.png" width="45%" alt="Synthetic cover page with rating legend and partial-findings notice"> <img src="docs/security.png" width="45%" alt="Synthetic Security Issues page with header and page footer">
 
 ### 1. **Cover Page**
-- Project overview and summary statistics
-- Quality metrics, ratings and a mode-specific SonarQube rating legend
-- Generation timestamp and SonarQube mode
-- Optional note describing excluded content when runtime filters are used
-- Prominent partial-findings notice below the metric table when finding filters are active
+- Project summary with generation timestamp, project name, branch (`main` when unspecified) and instance mode
+- Metric dashboard with included issue counts and ratings per category, Accepted Issues, Coverage, Duplications and, when present, Security Hotspots
+- Mode-specific SonarQube rating legend
+- Prominent `PARTIAL FINDINGS` notice below the metrics and rating legend when issue-status or top-severity filters are active
 - Deprecation notice urging migration of legacy hotspots to issues when hotspots are present
+- Optional note describing filtered or omitted content when runtime options are used
 
 ### 2. **Issues**
-- Security, reliability and maintainability issues
-- Each issue category starts on a new page, including categories with no findings
-- Affected code snippets and triggered rules
+- Separate Security, Reliability and Maintainability issue pages
+- Each issue category starts on a new page, including categories with no findings, which show `No issues found in this category.`
+- Severity, file path and line, rule key, message, and code snippets when enabled
+- Severity sub-bookmarks link to the first matching issue in each section
 
-Content pages include a compact logo, project and branch header, and page numbers in the footer.
+Content pages include a compact logo, a project header (plus branch when `--branch` is set), and a `Page X of Y` footer. The cover page has no page number. The PDF outline contains the main sections plus nested severity and hotspot-category bookmarks.
 
 ### 3. **Security Hotspots** (when present)
 - Deprecation notice urging migration of existing hotspots to issues
-- Detailed security hotspot analysis
-- Risk categories and remediation guidance
-- Code context and security implications
+- Risk-probability summary and category sub-bookmarks
+- Detailed security hotspot table with file context, category labels, rule messages and code context
 
-### 4. Rules
-- Rules triggered by the issues in a project
-- Mitigation and detailed description for the issue
-- Extra resources
-- This section is omitted when `--no-rules` is used
+### 4. **Rules Reference** (when available)
+- Rules referenced by issues and hotspots
+- Rule descriptions, sections and resource links returned by SonarQube
+- Omitted when `--no-rules` is used or when no rule descriptions are returned
 
 ## Contributing
 
