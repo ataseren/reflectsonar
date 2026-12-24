@@ -90,6 +90,15 @@ style_subtitle = ParagraphStyle(
     "Subtitle", parent=styles["Normal"], alignment=2, fontSize=10, italic=True
 )
 style_meta = ParagraphStyle("Meta", parent=style_normal, spaceAfter=6)
+style_cover_caption = ParagraphStyle(
+    "CoverCaption",
+    parent=style_normal,
+    fontSize=8,
+    leading=10,
+    textColor=colors.gray,
+    spaceBefore=4,
+    spaceAfter=8,
+)
 style_footer = ParagraphStyle("Footer", parent=style_normal, alignment=0, fontSize=10)
 style_section_title = ParagraphStyle(
     "SectionTitle", parent=styles["Heading1"], fontSize=16, spaceAfter=12, spaceBefore=12
@@ -113,6 +122,42 @@ style_section_key = ParagraphStyle(
     spaceBefore=6,
     italic=False,
 )
+style_hotspot_notice = ParagraphStyle(
+    "HotspotNotice",
+    parent=style_normal,
+    fontSize=9,
+    leading=12,
+    backColor=HexColor("#FFF4E5"),
+    borderColor=HexColor("#E0A030"),
+    borderWidth=0.75,
+    borderPadding=6,
+    spaceBefore=6,
+    spaceAfter=10,
+)
+style_partial_findings_notice = ParagraphStyle(
+    "PartialFindingsNotice",
+    parent=style_normal,
+    fontSize=10,
+    leading=13,
+    textColor=HexColor("#7F1D1D"),
+    backColor=HexColor("#FEE2E2"),
+    borderColor=HexColor("#B91C1C"),
+    borderWidth=1.25,
+    borderPadding=8,
+    spaceBefore=6,
+    spaceAfter=10,
+)
+
+HOTSPOT_DEPRECATION_NOTICE = (
+    "<b>Deprecated:</b> Security Hotspots are deprecated in SonarQube. "
+    "Migrate existing hotspots to issues so they are tracked and reviewed as security issues."
+)
+
+
+def hotspot_deprecation_notice():
+    """Return the warning flowable shown where legacy hotspots are reported."""
+    return Paragraph(HOTSPOT_DEPRECATION_NOTICE, style_hotspot_notice)
+
 
 _PROGRESS_ACTIVE = False
 _PROGRESS_LENGTH = 0

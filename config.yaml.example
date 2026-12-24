@@ -27,3 +27,8 @@ high_severity_only: false
 
 # Skip fetching rule descriptions and omit the Rules Reference section (bool)
 no_rules: false
+
+# Comma-separated issue statuses to include
+# Values: OPEN, CONFIRMED, FALSE_POSITIVE, ACCEPTED, FIXED, IN_SANDBOX
+# Leave empty to include all issue statuses
+issue_status: ""

@@ -5,7 +5,7 @@ by using data from SonarQube.
 
 from typing import Dict
 
-from reportlab.platypus import Paragraph, Spacer, Table, TableStyle, KeepTogether
+from reportlab.platypus import Paragraph, Spacer, Table, TableStyle, KeepTogether, CondPageBreak
 from reportlab.lib.units import cm
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib import colors
@@ -18,7 +18,8 @@ from .utils import (  # pylint: disable=relative-beyond-top-level
     BookmarkFlowable,
     escape_reportlab_text,  # pylint: disable=relative-beyond-top-level
     plain_text_to_reportlab,
-    split_code_snippet_for_reportlab,  # pylint: disable=relative-beyond-top-level
+    split_code_snippet_for_reportlab,
+    hotspot_deprecation_notice,  # pylint: disable=relative-beyond-top-level
 )
 
 
@@ -227,6 +228,7 @@ def create_hotspot_table(hotspots):
 def create_hotspot_section(title: str, hotspots, elements):
     """Creates the security hotspot section of the report"""
     elements.append(Paragraph(title, style_section_title))
+    elements.append(hotspot_deprecation_notice())
 
     # Add hotspot count summary
     if hotspots:
@@ -319,6 +321,7 @@ def generate_security_hotspots_page(report, elements):
 
     # Main section title
     elements.append(Paragraph("Security Hotspots", style_section_title))
+    elements.append(hotspot_deprecation_notice())
 
     # Overall summary
     total_hotspots = len(report.hotspots)
@@ -351,6 +354,8 @@ def generate_security_hotspots_page(report, elements):
             # Create category subsection
             category_title = f"{format_security_category_name(category)} ({len(category_hotspots)} hotspots)"  # pylint: disable=line-too-long
 
+            # Keep category headings with their tables when possible.
+            elements.append(CondPageBreak(4 * cm))
             # Add sub-bookmark for this category (level 1 - indented under Security Hotspots)
             elements.append(BookmarkFlowable(f"{format_security_category_name(category)}", 1))
 
@@ -370,6 +375,7 @@ def generate_security_hotspots_page(report, elements):
 
     # Display uncategorized hotspots if any
     if uncategorized:
+        elements.append(CondPageBreak(4 * cm))
         # Add sub-bookmark for uncategorized hotspots
         elements.append(BookmarkFlowable("Other Security Issues", 1))
 

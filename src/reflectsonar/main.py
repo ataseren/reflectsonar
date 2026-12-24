@@ -11,7 +11,7 @@ import yaml  # type: ignore[import-untyped]
 
 from .report.pdfgen import generate_pdf
 from .report.utils import log, handle_exception, print_message
-from .api.get_data import get_report_data
+from .api.get_data import ISSUE_STATUSES, get_report_data, normalize_issue_statuses
 
 
 def load_config(config_path):
@@ -24,6 +24,17 @@ def load_config(config_path):
     except Exception as e:  # pylint: disable=broad-exception-caught
         print_message(f"Warning: Could not load config file {config_path}: {e}")
         return {}
+
+
+def parse_issue_statuses_argument(value):
+    """Validate a comma-separated --issue-status CLI value."""
+    try:
+        statuses = normalize_issue_statuses(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+    if not statuses:
+        raise argparse.ArgumentTypeError("At least one issue status is required")
+    return ",".join(statuses)
 
 
 def parse_arguments():
@@ -55,6 +66,16 @@ def parse_arguments():
         help="Skip fetching rule descriptions and omit the Rules Reference section",
     )
 
+    parser.add_argument(
+        "--issue-status",
+        type=parse_issue_statuses_argument,
+        default=None,
+        metavar="STATUS[,STATUS...]",
+        help=(
+            "Comma-separated issue statuses to include "
+            f"({', '.join(ISSUE_STATUSES)}). Include all statuses when omitted"
+        ),
+    )
     args = parser.parse_args()
 
     # Load config file and override args if config values exist
@@ -76,6 +97,12 @@ def parse_arguments():
             args.no_snippets = config["no_snippets"]
         if "high_severity_only" in config:
             args.high_severity_only = config["high_severity_only"]
+        if "issue_status" in config:
+            try:
+                config_statuses = normalize_issue_statuses(config["issue_status"])
+            except ValueError as error:
+                parser.error(f"Invalid issue_status in config file: {error}")
+            args.issue_status = ",".join(config_statuses) if config_statuses else None
         if "no_rules" in config:
             args.no_rules = config["no_rules"]
 
@@ -115,6 +142,7 @@ def main():
         )  # pylint: disable=line-too-long
         log(args.verbose, f"🧩 Code snippets enabled: {not args.no_snippets}")
         log(args.verbose, f"🚨 Top severity only: {args.high_severity_only}")
+        log(args.verbose, f"🏷️ Issue statuses: {args.issue_status or 'all'}")
         log(args.verbose, f"📚 Rules section enabled: {not args.no_rules}")
 
         # Fetch data from SonarQube
@@ -129,6 +157,7 @@ def main():
             include_snippets=not args.no_snippets,
             high_severity_only=args.high_severity_only,
             include_rules=not args.no_rules,
+            issue_status=args.issue_status,
             branch=getattr(args, "branch", None),
         )
 

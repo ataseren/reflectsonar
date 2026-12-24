@@ -15,7 +15,11 @@ from .utils import (
     badge,
     score_to_grade,  # pylint: disable=relative-beyond-top-level
     get_measure_value,
+    style_cover_caption,
     style_footer,
+    style_partial_findings_notice,
+    hotspot_deprecation_notice,
+    escape_reportlab_text,
 )  # pylint: disable=relative-beyond-top-level
 from .issues import get_issues_by_impact_category
 
@@ -24,7 +28,7 @@ def issue_block(title, value, grade):
     """Creates an issue count block with grade badge"""
     content = [
         Paragraph(f"<b>{title}</b>", None),  # Will use style_normal from caller
-        Paragraph(f"<font size=14><b>{value}</b></font> Open Issues", None),
+        Paragraph(f"<font size=14><b>{value}</b></font> Included Issues", None),
     ]
     return Table(
         [[content, badge(grade)]],
@@ -68,7 +72,7 @@ def hotspot_block(title, value):
     """Creates a security hotspot block"""
     content = [
         Paragraph(f"<b>{title}</b>", None),
-        Paragraph(f"<font size=14><b>{value}</b></font> Open Issues", None),
+        Paragraph(f"<font size=14><b>{value}</b></font> Included Hotspots", None),
     ]
     return Table(
         [[content]],
@@ -84,6 +88,31 @@ def hotspot_block(title, value):
             ]
         ),
     )
+
+
+def rating_legend_text(mode: str) -> str:
+    """Return the SonarQube rating legend for the active experience mode."""
+    if mode == "MQR":
+        quality_scale = (
+            "<b>Security &amp; Reliability:</b> A = no issues or Info only; "
+            "B = at least one Low issue; C = at least one Medium issue; "
+            "D = at least one High issue; E = at least one Blocker issue."
+        )
+    else:
+        quality_scale = (
+            "<b>Security:</b> A = 0 vulnerabilities; B = at least one Minor vulnerability; "
+            "C = at least one Major vulnerability; D = at least one Critical vulnerability; "
+            "E = at least one Blocker vulnerability.<br/>"
+            "<b>Reliability:</b> A = 0 bugs; B = at least one Minor bug; "
+            "C = at least one Major bug; D = at least one Critical bug; "
+            "E = at least one Blocker bug."
+        )
+    maintainability_scale = (
+        "<b>Maintainability:</b> technical debt ratio "
+        "A = up to 5%; B = 5% to &lt;10%; C = 10% to &lt;20%; "
+        "D = 20% to &lt;50%; E = 50% or more."
+    )
+    return f"<b>Rating legend.</b><br/>{quality_scale}<br/>{maintainability_scale}"
 
 
 def generate_cover_page(report, elements):
@@ -106,6 +135,8 @@ def generate_cover_page(report, elements):
     elements.append(Paragraph(f"<b>SonarQube Project Name:</b> {report.project.name}", style_meta))
     branch_name = getattr(report, "branch", None) or "main"
     elements.append(Paragraph(f"<b>Project Branch:</b> {branch_name}", style_meta))
+    mode = "MQR" if report.mode_setting else "STANDARD"
+    elements.append(Paragraph(f"<b>Instance Mode:</b> {mode}", style_meta))
     elements.append(Spacer(1, 1 * cm))
 
     # Extract metrics
@@ -115,10 +146,12 @@ def generate_cover_page(report, elements):
     dup_lines = int(get_measure_value(report.measures, "lines", 0))
     hotspot_count = len(report.hotspots)
 
-    security_issues_count = len(get_issues_by_impact_category(report.issues, "SECURITY"))
-    reliability_issues_count = len(get_issues_by_impact_category(report.issues, "RELIABILITY"))
+    security_issues_count = len(get_issues_by_impact_category(report.issues, "SECURITY", mode))
+    reliability_issues_count = len(
+        get_issues_by_impact_category(report.issues, "RELIABILITY", mode)
+    )
     maintainability_issues_count = len(
-        get_issues_by_impact_category(report.issues, "MAINTAINABILITY")
+        get_issues_by_impact_category(report.issues, "MAINTAINABILITY", mode)
     )
     accepted_issues_count = int(get_measure_value(report.measures, "accepted_issues", 0))
 
@@ -172,6 +205,9 @@ def generate_cover_page(report, elements):
         ],
     ]
 
+    if not hotspot_count:
+        dashboard_data.pop()
+
     # Create dashboard table
     flattened_dashboard = [list(row) for row in dashboard_data]
     t = Table(flattened_dashboard, colWidths=[(17 * cm) / 3] * 3)
@@ -186,11 +222,30 @@ def generate_cover_page(report, elements):
                 ("RIGHTPADDING", (0, 0), (-1, -1), 10),
                 ("TOPPADDING", (0, 0), (-1, -1), 8),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-                ("SPAN", (0, 2), (2, 2)),
             ]
+            + ([("SPAN", (0, 2), (2, 2))] if hotspot_count else [])
         )
     )
     elements.append(t)
+    elements.append(Paragraph(rating_legend_text(mode), style_cover_caption))
+
+    finding_filters = getattr(report, "finding_filters", None) or []
+    if finding_filters:
+        filter_summary = "; ".join(
+            escape_reportlab_text(finding_filter) for finding_filter in finding_filters
+        )
+        partial_notice = (
+            "<b>PARTIAL FINDINGS:</b> Finding counts above reflect only the filtered findings "
+            f"included in this report ({filter_summary}), not all findings in the project. "
+            "Ratings, Accepted Issues, Coverage and Duplications are project-wide metrics "
+            "covering the full analysis."
+        )
+        elements.append(Spacer(1, 0.25 * cm))
+        elements.append(Paragraph(partial_notice, style_partial_findings_notice))
+
+    if hotspot_count:
+        elements.append(Spacer(1, 0.4 * cm))
+        elements.append(hotspot_deprecation_notice())
 
     exclusions_note = getattr(report, "exclusions_note", None)
     if exclusions_note:
@@ -202,9 +257,9 @@ def generate_cover_page(report, elements):
 
     # Footer note
     note = (
-        "<i>This report is generated by ReflectSonar, an open-source tool to add the report generation mechanism to SonarQube Community and Developer Edition. </i>"  # pylint: disable=line-too-long
-        "<i>It is not affiliated with Sonar. </i>"
-        "<i>The report is generated based on SonarQube instance that its information is provided. All data is fetched from SonarQube API. </i>"  # pylint: disable=line-too-long
-        "<i>ReflectSonar just provides a way to generate the report. </i>"
+        "<i>This report is generated by ReflectSonar, an open-source tool to add the report generation mechanism to "
+        "SonarQube Community and Developer Edition. It is not affiliated with Sonar. The report is generated "
+        "based on SonarQube instance that its information is provided. All data is fetched from SonarQube API. "
+        "ReflectSonar just provides a way to generate the report.</i>"
     )
     elements.append(Paragraph(note, style_footer))

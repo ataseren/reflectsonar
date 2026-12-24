@@ -37,7 +37,7 @@ class SonarQubeIssue:
             project=data.get("project", ""),
             rule=data.get("rule", ""),
             severity=data.get("severity", ""),
-            status=data.get("status", ""),
+            status=data.get("issueStatus") or data.get("status", ""),
             message=data.get("message", ""),
             type=data.get("type", ""),
             line=data.get("line"),
@@ -164,3 +164,4 @@ class ReportData:
     rules: Dict[str, SonarQubeRule] = field(default_factory=dict)
     exclusions_note: Optional[str] = None
     branch: Optional[str] = None
+    finding_filters: List[str] = field(default_factory=list)

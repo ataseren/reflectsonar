@@ -27,13 +27,12 @@ from .utils import (
 ISSUE_TABLE_MAX_ROWS = 120
 
 
-def get_issues_by_impact_category(issues, category: str):
+def get_issues_by_impact_category(issues, category: str, mode: str = "MQR"):
     """Filters issues by their impact category"""
     filtered_issues = []
 
     for issue in issues:
-        # For MQR mode, always use impacts field
-        if issue.impacts:
+        if issue.impacts and (mode == "MQR" or not issue.type):
             # Look for the category in the impacts
             for impact in issue.impacts:
                 if impact.get("softwareQuality", "").upper() == category.upper():
@@ -376,21 +375,21 @@ def create_issue_section(
 # Generate Security issues section
 def generate_security_issues_page(report, elements, mode):
     """Generates the Security Issues section of the report"""
-    security_issues = get_issues_by_impact_category(report.issues, "SECURITY")
+    security_issues = get_issues_by_impact_category(report.issues, "SECURITY", mode)
     create_issue_section("Security Issues", security_issues, elements, mode, "SECURITY")
 
 
 # Generate Reliability issues section
 def generate_reliability_issues_page(report, elements, mode):
     """Generates the Reliability Issues section of the report"""
-    reliability_issues = get_issues_by_impact_category(report.issues, "RELIABILITY")
+    reliability_issues = get_issues_by_impact_category(report.issues, "RELIABILITY", mode)
     create_issue_section("Reliability Issues", reliability_issues, elements, mode, "RELIABILITY")
 
 
 # Generate Maintainability issues section
 def generate_maintainability_issues_page(report, elements, mode):
     """Generates the Maintainability Issues section of the report"""
-    maintainability_issues = get_issues_by_impact_category(report.issues, "MAINTAINABILITY")
+    maintainability_issues = get_issues_by_impact_category(report.issues, "MAINTAINABILITY", mode)
     create_issue_section(
         "Maintainability Issues", maintainability_issues, elements, mode, "MAINTAINABILITY"
     )
